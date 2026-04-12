@@ -1,5 +1,6 @@
 """AutoCut-AI Backend: FastAPI server for video processing."""
 
+import asyncio
 import os
 import shutil
 import subprocess
@@ -219,28 +220,29 @@ async def analyze_video(request: AnalyzeRequest):
     download_dir = str(DOWNLOADS_DIR / job_id)
 
     try:
-        # Download the video
-        video_info = download_video(request.url, download_dir)
+        # Download the video (blocking I/O — run in thread)
+        video_info = await asyncio.to_thread(download_video, request.url, download_dir)
 
         # Get accurate dimensions from the downloaded file
         try:
-            width, height = get_video_dimensions(video_info["path"])
+            width, height = await asyncio.to_thread(get_video_dimensions, video_info["path"])
         except Exception:
             width = video_info.get("width", 1920)
             height = video_info.get("height", 1080)
 
         # Get accurate duration
         try:
-            duration = get_video_duration(video_info["path"])
+            duration = await asyncio.to_thread(get_video_duration, video_info["path"])
         except Exception:
             duration = video_info.get("duration", 0)
 
-        # Find interesting segments
-        segments = find_interesting_segments(
+        # Find interesting segments (CPU-intensive — run in thread)
+        segments = await asyncio.to_thread(
+            find_interesting_segments,
             video_info["path"],
-            min_clip_duration=request.min_clip_duration,
-            max_clip_duration=request.max_clip_duration,
-            max_clips=request.max_clips,
+            request.min_clip_duration,
+            request.max_clip_duration,
+            request.max_clips,
         )
 
         # Store job info
@@ -299,14 +301,14 @@ async def generate_clips_endpoint(request: GenerateClipsRequest):
         break
 
     if video_path is None or not os.path.exists(video_path):
-        # Need to re-download
+        # Need to re-download (blocking I/O — run in thread)
         job_id = uuid.uuid4().hex[:12]
         download_dir = str(DOWNLOADS_DIR / job_id)
         try:
-            video_info = download_video(request.url, download_dir)
+            video_info = await asyncio.to_thread(download_video, request.url, download_dir)
             video_path = video_info["path"]
             try:
-                width, height = get_video_dimensions(video_path)
+                width, height = await asyncio.to_thread(get_video_dimensions, video_path)
             except Exception:
                 width = video_info.get("width", 1920)
                 height = video_info.get("height", 1080)
@@ -342,7 +344,8 @@ async def generate_clips_endpoint(request: GenerateClipsRequest):
 
         for ratio in aspect_ratios:
             try:
-                clip_result = generate_clip(
+                clip_result = await asyncio.to_thread(
+                    generate_clip,
                     video_path=video_path,
                     output_dir=clips_output_dir,
                     start_time=start,
