@@ -6,3 +6,4 @@ pydantic==2.10.4
 numpy==2.2.1
 scipy==1.15.0
 scenedetect[opencv]==0.6.5
+httpx==0.28.1
